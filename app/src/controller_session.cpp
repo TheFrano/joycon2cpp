@@ -665,8 +665,8 @@ void StartControllerSession(const std::vector<PlayerConfig>& players) {
                         g_proRumbleCtxs.push_back(rctx);
                         StartSingleRumbleThread(rctx);
 
-                        // Use the original connection-chirp payload on the command characteristic.
-                        SendGenericCommand(cj.writeChar, 0x0A, 0x02, {0x04, 0, 0, 0, 0, 0, 0, 0});
+                        // Sample 0x03 is the controller connection sound.
+                        SendGenericCommand(cj.writeChar, 0x0A, 0x02, {0x03, 0, 0, 0, 0, 0, 0, 0});
                         AppLog("Player " + std::to_string(pi+1) + " Pro Controller connected");
                         markDone();
                         ++dsuSlot;

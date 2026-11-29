@@ -160,12 +160,38 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
 
     ImGui::StyleColorsDark();
     auto& style = ImGui::GetStyle();
-    style.WindowRounding = 6.f;
-    style.FrameRounding  = 4.f;
-    style.GrabRounding   = 4.f;
+    style.WindowPadding = {22.f, 18.f};
+    style.FramePadding = {10.f, 6.f};
+    style.ItemSpacing = {10.f, 9.f};
+    style.ItemInnerSpacing = {8.f, 5.f};
+    style.WindowRounding = 0.f;
+    style.ChildRounding = 8.f;
+    style.FrameRounding = 6.f;
+    style.GrabRounding = 6.f;
+    style.TabRounding = 6.f;
     style.WindowBorderSize = 0.f;
-    style.Colors[ImGuiCol_WindowBg] = {0.08f,0.08f,0.10f,1.f};
-    style.Colors[ImGuiCol_Header]   = {0.18f,0.35f,0.55f,1.f};
+
+    auto* colors = style.Colors;
+    colors[ImGuiCol_WindowBg]          = {0.07f, 0.09f, 0.13f, 1.f};
+    colors[ImGuiCol_PopupBg]           = {0.10f, 0.13f, 0.19f, 1.f};
+    colors[ImGuiCol_Text]              = {0.93f, 0.95f, 0.99f, 1.f};
+    colors[ImGuiCol_TextDisabled]      = {0.58f, 0.65f, 0.75f, 1.f};
+    colors[ImGuiCol_Border]            = {0.20f, 0.25f, 0.34f, 1.f};
+    colors[ImGuiCol_Separator]         = colors[ImGuiCol_Border];
+    colors[ImGuiCol_FrameBg]           = {0.14f, 0.18f, 0.26f, 1.f};
+    colors[ImGuiCol_FrameBgHovered]    = {0.19f, 0.25f, 0.36f, 1.f};
+    colors[ImGuiCol_FrameBgActive]     = {0.23f, 0.30f, 0.44f, 1.f};
+    colors[ImGuiCol_Button]            = colors[ImGuiCol_FrameBg];
+    colors[ImGuiCol_ButtonHovered]     = colors[ImGuiCol_FrameBgHovered];
+    colors[ImGuiCol_ButtonActive]      = colors[ImGuiCol_FrameBgActive];
+    colors[ImGuiCol_Header]            = colors[ImGuiCol_FrameBg];
+    colors[ImGuiCol_HeaderHovered]     = colors[ImGuiCol_FrameBgHovered];
+    colors[ImGuiCol_HeaderActive]      = colors[ImGuiCol_FrameBgActive];
+    colors[ImGuiCol_Tab]               = {0.10f, 0.13f, 0.19f, 1.f};
+    colors[ImGuiCol_TabHovered]        = colors[ImGuiCol_FrameBgHovered];
+    colors[ImGuiCol_TabSelected]       = colors[ImGuiCol_FrameBgActive];
+    colors[ImGuiCol_TabSelectedOverline] = {0.43f, 0.67f, 1.f, 1.f};
+    colors[ImGuiCol_CheckMark]         = colors[ImGuiCol_TabSelectedOverline];
 
     style.FontSizeBase = 15.f;
     const ImGuiStyle baseStyle = style;

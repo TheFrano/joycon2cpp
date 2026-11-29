@@ -93,174 +93,135 @@ static void DrawGyroAxisMapUI() {
     ImGui::PopID();
 }
 
-static void DrawPlayerConfigRow(int i, PlayerConfig& cfg) {
-    ImGui::PushID(i);
-    ImGui::TableNextRow();
-
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("Player %d", i+1);
-
-    ImGui::TableSetColumnIndex(1);
-    const char* ctypes[] = {"Single JoyCon","Dual JoyCon","Pro Controller","NSO GC"};
-    int ct = (int)cfg.controllerType - 1;
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::Combo("##type", &ct, ctypes, 4)) {
-        cfg.controllerType = static_cast<ControllerType>(ct + 1);
+static void DrawPlayerConfig(PlayerConfig& cfg) {
+    const char* types[] = {"Single Joy-Con", "Dual Joy-Con", "Pro Controller 2", "NSO GameCube"};
+    int type = static_cast<int>(cfg.controllerType) - 1;
+    ImGui::SetNextItemWidth(UiPixels(190));
+    if (ImGui::Combo("Controller type", &type, types, IM_ARRAYSIZE(types))) {
+        cfg.controllerType = static_cast<ControllerType>(type + 1);
         g_lastControllerType = cfg.controllerType;
         SaveInputSettings();
     }
 
-    ImGui::TableSetColumnIndex(2);
     if (cfg.controllerType == SingleJoyCon) {
-        const char* sides[] = {"Left","Right"};
-        int s = (cfg.joyconSide == JoyConSide::Left) ? 0 : 1;
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::Combo("##side", &s, sides, 2))
-            cfg.joyconSide = s==0 ? JoyConSide::Left : JoyConSide::Right;
-    } else ImGui::TextDisabled("—");
+        const char* sides[] = {"Left", "Right"};
+        int side = cfg.joyconSide == JoyConSide::Left ? 0 : 1;
+        ImGui::SetNextItemWidth(UiPixels(190));
+        if (ImGui::Combo("Side", &side, sides, IM_ARRAYSIZE(sides)))
+            cfg.joyconSide = side == 0 ? JoyConSide::Left : JoyConSide::Right;
 
-    ImGui::TableSetColumnIndex(3);
-    if (cfg.controllerType == SingleJoyCon) {
-        const char* orients[] = {"Upright","Sideways"};
-        int o = (cfg.joyconOrientation == JoyConOrientation::Upright) ? 0 : 1;
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::Combo("##orient", &o, orients, 2))
-            cfg.joyconOrientation = o==0 ? JoyConOrientation::Upright : JoyConOrientation::Sideways;
-    } else ImGui::TextDisabled("—");
+        const char* orientations[] = {"Upright", "Sideways"};
+        int orientation = cfg.joyconOrientation == JoyConOrientation::Upright ? 0 : 1;
+        ImGui::SetNextItemWidth(UiPixels(190));
+        if (ImGui::Combo("Orientation", &orientation, orientations, IM_ARRAYSIZE(orientations)))
+            cfg.joyconOrientation = orientation == 0 ? JoyConOrientation::Upright : JoyConOrientation::Sideways;
 
-    ImGui::TableSetColumnIndex(4);
-    if (cfg.controllerType == DualJoyCon) {
-        const char* gs[] = {"Both","Left","Right"};
-        int g = (cfg.gyroSource==GyroSource::Both)?0:(cfg.gyroSource==GyroSource::Left)?1:2;
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::Combo("##gyrosrc", &g, gs, 3))
-            cfg.gyroSource = g==0?GyroSource::Both:g==1?GyroSource::Left:GyroSource::Right;
-    } else ImGui::TextDisabled("—");
-
-    ImGui::TableSetColumnIndex(5);
-    if (cfg.controllerType != NSOGCController) {
-        const char* gm[] = {"Raw","DSU UDP"};
-        int gv = (cfg.gyroMode==GyroMode::Raw)?0:1;
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::Combo("##gyromode", &gv, gm, 2)) {
-            cfg.gyroMode = gv==0?GyroMode::Raw:GyroMode::DsuUdp;
+        ImGui::Checkbox("Mouse input", &cfg.mouseEnabled);
+        if (cfg.joyconSide == JoyConSide::Left) {
+            bool dpad = cfg.dpadMode == DpadMode::On;
+            if (ImGui::Checkbox("Use buttons as D-pad", &dpad))
+                cfg.dpadMode = dpad ? DpadMode::On : DpadMode::Off;
         }
-    } else ImGui::TextDisabled("—");
+        if (cfg.joyconOrientation == JoyConOrientation::Sideways) {
+            bool remap = cfg.remapSideways == RemapSideways::Yes;
+            if (ImGui::Checkbox("Remap buttons for sideways use", &remap))
+                cfg.remapSideways = remap ? RemapSideways::Yes : RemapSideways::No;
+        }
+    }
 
-    ImGui::TableSetColumnIndex(6);
-    if (cfg.controllerType == SingleJoyCon) {
-        ImGui::SetNextItemWidth(-1);
-        ImGui::Checkbox("##mouse", &cfg.mouseEnabled);
-    } else ImGui::TextDisabled("—");
+    if (cfg.controllerType == DualJoyCon) {
+        const char* sources[] = {"Both", "Left", "Right"};
+        const GyroSource choices[] = {GyroSource::Both, GyroSource::Left, GyroSource::Right};
+        int source = cfg.gyroSource == GyroSource::Both ? 0 : cfg.gyroSource == GyroSource::Left ? 1 : 2;
+        ImGui::SetNextItemWidth(UiPixels(190));
+        if (ImGui::Combo("Gyro source", &source, sources, IM_ARRAYSIZE(sources)))
+            cfg.gyroSource = choices[source];
+    }
 
-    ImGui::TableSetColumnIndex(7);
-    const bool leftJoyConDpadApplies =
-        (cfg.controllerType == SingleJoyCon && cfg.joyconSide == JoyConSide::Left);
-    if (leftJoyConDpadApplies) {
-        const char* dp[] = {"Off","On"};
-        int dv = (cfg.dpadMode==DpadMode::Off)?0:1;
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::Combo("##dpad", &dv, dp, 2))
-            cfg.dpadMode = dv==0?DpadMode::Off:DpadMode::On;
-    } else ImGui::TextDisabled("—");
-
-
-    ImGui::TableSetColumnIndex(8);
-    const bool remapApplies = (cfg.controllerType == SingleJoyCon) &&
-        (cfg.joyconOrientation == JoyConOrientation::Sideways);
-    if (remapApplies) {
-        bool remapChecked = (cfg.remapSideways == RemapSideways::Yes);
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::Checkbox("##remap", &remapChecked))
-            cfg.remapSideways = remapChecked ? RemapSideways::Yes : RemapSideways::No;
-    } else ImGui::TextDisabled("—");
-
-
-    ImGui::PopID();
+    if (cfg.controllerType != NSOGCController) {
+        const char* modes[] = {"Raw", "DSU UDP"};
+        int mode = cfg.gyroMode == GyroMode::Raw ? 0 : 1;
+        ImGui::SetNextItemWidth(UiPixels(190));
+        if (ImGui::Combo("Gyro output", &mode, modes, IM_ARRAYSIZE(modes)))
+            cfg.gyroMode = mode == 0 ? GyroMode::Raw : GyroMode::DsuUdp;
+    }
 }
 
-static void DrawSetupScreen() {
-    ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos({0,0}); ImGui::SetNextWindowSize(io.DisplaySize);
-    if (io.DisplaySize.x < UiPixels(880))
-        ImGui::SetNextWindowContentSize({UiPixels(860), 0});
-    ImGui::Begin("##setup", nullptr,
-        ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_HorizontalScrollbar);
-
+static void DrawPageTitle(const char* title) {
+    ImGui::PushFont(nullptr, 25.f);
+    ImGui::TextUnformatted(title);
+    ImGui::PopFont();
     ImGui::Spacing();
-    ImGui::SetCursorPosX((io.DisplaySize.x - ImGui::CalcTextSize("joycon2cpp").x) * 0.5f);
-    ImGui::TextColored({0.4f,0.8f,1.f,1.f}, "joycon2cpp");
-    ImGui::Separator(); ImGui::Spacing();
+}
 
+static void DrawControllerSetup() {
+    ImGui::SeparatorText("Virtual controller output");
     const char* outputs[] = {"DualShock 4", "Xbox 360"};
     int outputIndex = g_opts.outputType == Xbox360Wired ? 1 : 0;
-    ImGui::SetNextItemWidth(UiPixels(180));
-    if (ImGui::Combo("Virtual controller output", &outputIndex, outputs, 2)) {
+    ImGui::SetNextItemWidth(UiPixels(190));
+    if (ImGui::Combo("##output", &outputIndex, outputs, IM_ARRAYSIZE(outputs))) {
         g_opts.outputType = outputIndex == 1 ? Xbox360Wired : DualShock4Wired;
         SaveInputSettings();
     }
     if (g_opts.outputType == Xbox360Wired)
-        ImGui::TextDisabled("For motion controls on Joy-Con or Pro Controller, select DSU UDP.");
+        ImGui::TextWrapped("Select DSU UDP for motion controls with Xbox 360 output.");
+
     ImGui::Spacing();
+    ImGui::SeparatorText("Players");
+    ImGui::BeginDisabled(g_playerConfigs.size() >= 4);
+    if (ImGui::Button("Add player"))
+        g_playerConfigs.push_back({g_lastControllerType});
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_playerConfigs.size() <= 1);
+    if (ImGui::Button("Remove last"))
+        g_playerConfigs.pop_back();
+    ImGui::EndDisabled();
 
-    if (ImGui::CollapsingHeader("Players", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Spacing();
-        if (ImGui::BeginTable("players", 9,
-            ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg|ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("Player",       ImGuiTableColumnFlags_WidthFixed, UiPixels(60));
-            ImGui::TableSetupColumn("Type",         ImGuiTableColumnFlags_WidthStretch, 1.4f);
-            ImGui::TableSetupColumn("Side",         ImGuiTableColumnFlags_WidthStretch, 0.8f);
-            ImGui::TableSetupColumn("Orientation",  ImGuiTableColumnFlags_WidthStretch, 0.9f);
-            ImGui::TableSetupColumn("Gyro Source",  ImGuiTableColumnFlags_WidthStretch, 0.9f);
-            ImGui::TableSetupColumn("Gyro Output",  ImGuiTableColumnFlags_WidthStretch, 1.2f);
-            ImGui::TableSetupColumn("Mouse",        ImGuiTableColumnFlags_WidthStretch, 0.7f);
-            ImGui::TableSetupColumn("D-Pad",        ImGuiTableColumnFlags_WidthStretch, 1.1f);
-            ImGui::TableSetupColumn("Remap",        ImGuiTableColumnFlags_WidthStretch, 0.9f);
-            ImGui::TableHeadersRow();
-
-            for (int i = 0; i < (int)g_playerConfigs.size(); ++i)
-                DrawPlayerConfigRow(i, g_playerConfigs[i]);
-
-            ImGui::EndTable();
+    ImGui::Spacing();
+    if (ImGui::BeginTabBar("Players", ImGuiTabBarFlags_AutoSelectNewTabs |
+                                      ImGuiTabBarFlags_FittingPolicyScroll)) {
+        for (int i = 0; i < static_cast<int>(g_playerConfigs.size()); ++i) {
+            char label[16];
+            snprintf(label, sizeof(label), "Player %d", i + 1);
+            if (ImGui::BeginTabItem(label)) {
+                ImGui::Spacing();
+                DrawPlayerConfig(g_playerConfigs[i]);
+                ImGui::EndTabItem();
+            }
         }
-        ImGui::Spacing();
-        if (ImGui::Button("+ Add Player") && g_playerConfigs.size() < 4)
-            g_playerConfigs.push_back({g_lastControllerType});
-        ImGui::SameLine();
-        if (ImGui::Button("- Remove Last") && g_playerConfigs.size() > 1)
-            g_playerConfigs.pop_back();
-        ImGui::Spacing();
+        ImGui::EndTabBar();
+    }
+}
+
+static void DrawSetupSettings() {
+    ImGui::SeparatorText("Display");
+    DrawUiScale();
+    ImGui::Spacing();
+    ImGui::SeparatorText("Input");
+    const char* policies[] = {"Low Latency (immediate)","Balanced 120Hz","Legacy 60Hz"};
+    int pol = (int)g_opts.updatePolicy.load();
+    ImGui::SetNextItemWidth(UiPixels(220));
+    if (ImGui::Combo("Update Policy", &pol, policies, 3))
+        g_opts.updatePolicy = (UpdatePolicy)pol;
+    ImGui::SameLine(); HelpMarker("Low Latency forwards every BLE packet immediately.\nBalanced/Legacy cap the output rate.");
+
+    ImGui::Checkbox("Record latency metrics to CSV", &g_opts.latencyMetrics);
+    if (g_opts.latencyMetrics) {
+        ImGui::SetNextItemWidth(UiPixels(300));
+        ImGui::InputText("CSV path", g_opts.latencyCsvPath, sizeof(g_opts.latencyCsvPath));
     }
 
-    if (ImGui::CollapsingHeader("Settings")) {
-        ImGui::Spacing();
-        ImGui::Indent(UiPixels(10));
+    DrawSwapCheckbox("Swap A/B and X/Y buttons");
+    ImGui::SameLine(); HelpMarker("Swaps Nintendo A<->B and X<->Y for every connected controller (Single JoyCon, Dual JoyCon, Pro Controller, and NSO GC).");
+    if (ImGui::Checkbox("Map NSO GameCube ZL/ZR clicks to L1/R1", &g_opts.gcTriggersAsShoulders))
+        SaveInputSettings();
 
-        DrawUiScale();
-        const char* policies[] = {"Low Latency (immediate)","Balanced 120Hz","Legacy 60Hz"};
-        int pol = (int)g_opts.updatePolicy.load();
-        ImGui::SetNextItemWidth(UiPixels(220));
-        if (ImGui::Combo("Update Policy", &pol, policies, 3))
-            g_opts.updatePolicy = (UpdatePolicy)pol;
-        ImGui::SameLine(); HelpMarker("Low Latency forwards every BLE packet immediately.\nBalanced/Legacy cap the output rate.");
+    DrawGyroAxisMapUI();
 
-        ImGui::Checkbox("Record latency metrics to CSV", &g_opts.latencyMetrics);
-        if (g_opts.latencyMetrics) {
-            ImGui::SetNextItemWidth(UiPixels(300));
-            ImGui::InputText("CSV path", g_opts.latencyCsvPath, sizeof(g_opts.latencyCsvPath));
-        }
+}
 
-        DrawSwapCheckbox("Swap A/B and X/Y buttons");
-        ImGui::SameLine(); HelpMarker("Swaps Nintendo A<->B and X<->Y for every connected controller (Single JoyCon, Dual JoyCon, Pro Controller, and NSO GC).");
-        if (ImGui::Checkbox("Map NSO GameCube ZL/ZR clicks to L1/R1", &g_opts.gcTriggersAsShoulders))
-            SaveInputSettings();
-
-        DrawGyroAxisMapUI();
-
-        ImGui::Unindent(UiPixels(10));
-        ImGui::Spacing();
-    }
-
+static void DrawSetupTools() {
     if (ImGui::CollapsingHeader("Stick Calibration")) {
         ImGui::Spacing();
         ImGui::Indent(UiPixels(10));
@@ -340,21 +301,50 @@ static void DrawSetupScreen() {
         ImGui::Spacing();
     }
 
-    ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
+}
 
-    const float btnW = UiPixels(180);
-    ImGui::SetCursorPosX((io.DisplaySize.x - btnW) * 0.5f);
-    ImGui::PushStyleColor(ImGuiCol_Button,        {0.2f,0.6f,0.2f,1.f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, {0.3f,0.75f,0.3f,1.f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  {0.15f,0.5f,0.15f,1.f});
-    bool doConnect = ImGui::Button("Connect Controllers", {btnW, UiPixels(36)});
+static void DrawSetupScreen() {
+    const auto& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos({0, 0});
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::Begin("##setup", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoSavedSettings);
+
+    DrawPageTitle("Controller setup");
+    const float footerHeight = UiPixels(38) + ImGui::GetStyle().ItemSpacing.y * 3;
+    if (ImGui::BeginChild("Setup content", {0, -footerHeight})) {
+        if (ImGui::BeginTabBar("Setup pages")) {
+            if (ImGui::BeginTabItem("Controllers")) {
+                DrawControllerSetup();
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Settings")) {
+                ImGui::Spacing();
+                DrawSetupSettings();
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Tools")) {
+                ImGui::Spacing();
+                DrawSetupTools();
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::Separator();
+    const float buttonWidth = std::min(UiPixels(200), ImGui::GetContentRegionAvail().x);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonWidth);
+    ImGui::PushStyleColor(ImGuiCol_Button, {0.20f, 0.34f, 0.66f, 1.f});
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, {0.25f, 0.42f, 0.78f, 1.f});
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, {0.18f, 0.30f, 0.59f, 1.f});
+    const bool connect = ImGui::Button("Connect Controllers", {buttonWidth, UiPixels(38)});
     ImGui::PopStyleColor(3);
-
-    if (doConnect && !g_playerConfigs.empty()) {
+    if (connect && !g_playerConfigs.empty()) {
         StartControllerSession(g_playerConfigs);
         g_screen = AppScreen::Connecting;
     }
-
     ImGui::End();
 }
 
@@ -364,14 +354,15 @@ static void DrawConnectingScreen() {
     ImGui::Begin("##connecting", nullptr,
         ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoMove);
 
-    ImGui::Spacing();
-    ImGui::SetCursorPosX((io.DisplaySize.x - ImGui::CalcTextSize("Connecting...").x)*0.5f);
-    ImGui::TextColored({0.4f,0.8f,1.f,1.f}, "Connecting...");
-    ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
-
     const auto progress = GetConnectionProgress();
+    DrawPageTitle(!progress.error.empty() ? "Connection failed" :
+                  progress.done ? "Controllers ready" : "Connecting controllers");
+    ImGui::Separator();
+    ImGui::Spacing();
     if (!progress.error.empty()) {
-        ImGui::TextColored({1.f,0.3f,0.3f,1.f}, "Error: %s", progress.error.c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, {1.f, 0.52f, 0.49f, 1.f});
+        ImGui::TextWrapped("%s", progress.error.c_str());
+        ImGui::PopStyleColor();
         ImGui::Spacing();
         if (ImGui::Button("Back to Setup")) { g_screen=AppScreen::Setup; }
     } else {
@@ -389,15 +380,8 @@ static void DrawConnectingScreen() {
 
         ImGui::Spacing();
         if (progress.done) {
-            ImGui::TextColored({0.3f,1.f,0.3f,1.f}, "All controllers connected!");
-            ImGui::Spacing();
-            const float bw = UiPixels(120);
-            ImGui::SetCursorPosX((io.DisplaySize.x-bw)*0.5f);
-            ImGui::PushStyleColor(ImGuiCol_Button,{0.2f,0.6f,0.2f,1.f});
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,{0.3f,0.75f,0.3f,1.f});
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive,{0.15f,0.5f,0.15f,1.f});
-            if (ImGui::Button("Start!", {bw, UiPixels(36)})) g_screen=AppScreen::Running;
-            ImGui::PopStyleColor(3);
+            if (ImGui::Button("Start session", UiSize(150, 38)))
+                g_screen = AppScreen::Running;
         }
     }
     ImGui::End();
@@ -543,104 +527,110 @@ static void DrawRunningScreen() {
     ImGui::Begin("##running", nullptr,
         ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoMove);
 
-    ImGui::TextColored({0.4f,0.8f,1.f,1.f}, "joycon2cpp — Running");
+    DrawPageTitle("Controller session");
     ImGui::TextDisabled("Output: %s", g_opts.outputType == Xbox360Wired ? "Xbox 360" : "DualShock 4");
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), io.DisplaySize.x - UiPixels(152)));
-    ImGui::PushStyleColor(ImGuiCol_Button,{0.6f,0.2f,0.2f,1.f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,{0.75f,0.3f,0.3f,1.f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,{0.5f,0.15f,0.15f,1.f});
-    if (ImGui::Button("Disconnect & Exit", UiSize(130, 0))) {
+    if (ImGui::GetContentRegionAvail().x >= UiPixels(405))
+        ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - UiPixels(148));
+    if (ImGui::Button("Disconnect & Exit", UiSize(148, 0)))
         RequestImmediateExit();
-    }
-    ImGui::PopStyleColor(3);
-    ImGui::Separator(); ImGui::Spacing();
+    ImGui::Spacing();
 
     const auto controllers = GetConnectedControllers();
-    if (ImGui::CollapsingHeader("Connected Controllers", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Indent(UiPixels(10));
-        for (const auto& label : controllers.labels)
-            ImGui::BulletText("%s", label.c_str());
-        ImGui::Unindent(UiPixels(10)); ImGui::Spacing();
-    }
-
-    if (ImGui::CollapsingHeader("Stick Calibration")) {
-        ImGui::Indent(UiPixels(10));
-        ImGui::TextDisabled("Connect a JoyCon first, then calibrate below.");
-        ImGui::Spacing();
-
-        const bool hasAny = !controllers.labels.empty();
-        if (!hasAny) {
-            ImGui::TextColored({1.f,0.6f,0.2f,1.f},"No controllers connected.");
-        } else {
-            ImGui::Text("Stick to calibrate:");
-            ImGui::SameLine();
-            if (ImGui::Button("Left Stick##cal")) ResetCalib(true);
-            ImGui::SameLine();
-            if (ImGui::Button("Right Stick##cal")) ResetCalib(false);
+    if (ImGui::BeginTabBar("Session pages")) {
+        if (ImGui::BeginTabItem("Controllers")) {
+            ImGui::Spacing();
+            ImGui::SeparatorText("Connected controllers");
+            if (controllers.labels.empty()) ImGui::TextDisabled("No controllers connected.");
+            for (const auto& label : controllers.labels)
+                ImGui::BulletText("%s", label.c_str());
+            ImGui::EndTabItem();
         }
 
-        const auto& cal=GetActiveCalibration();
-        ImGui::Spacing();
-        ImGui::Text("Left:  center(%d,%d)  X[%d-%d]  Y[%d-%d]",
-            cal.leftStick.centerX,cal.leftStick.centerY,
-            cal.leftStick.minX,cal.leftStick.maxX,cal.leftStick.minY,cal.leftStick.maxY);
-        ImGui::Text("Right: center(%d,%d)  X[%d-%d]  Y[%d-%d]",
-            cal.rightStick.centerX,cal.rightStick.centerY,
-            cal.rightStick.minX,cal.rightStick.maxX,cal.rightStick.minY,cal.rightStick.maxY);
-        ImGui::Unindent(UiPixels(10)); ImGui::Spacing();
-    }
+        if (ImGui::BeginTabItem("Tools")) {
+            ImGui::Spacing();
+            if (ImGui::CollapsingHeader("Stick Calibration")) {
+                ImGui::Indent(UiPixels(10));
+                const bool hasAny = !controllers.labels.empty();
+                if (!hasAny) {
+                    ImGui::TextColored({1.f,0.6f,0.2f,1.f},"No controllers connected.");
+                } else {
+                    ImGui::Text("Stick to calibrate:");
+                    ImGui::SameLine();
+                    if (ImGui::Button("Left Stick##cal")) ResetCalib(true);
+                    ImGui::SameLine();
+                    if (ImGui::Button("Right Stick##cal")) ResetCalib(false);
+                }
 
-    const bool hasProActive = controllers.hasProOrGameCube;
-    if (hasProActive && ImGui::CollapsingHeader("GL/GR Layouts")) {
-        std::lock_guard lock(g_proConfigMutex);
-        ImGui::Indent(UiPixels(10));
-        ImGui::Text("Active: %s  (GL: %s, GR: %s)",
-            g_proConfig.layouts[g_proConfig.activeLayoutIndex].name,
-            BtnMapStr(g_proConfig.layouts[g_proConfig.activeLayoutIndex].glMapping),
-            BtnMapStr(g_proConfig.layouts[g_proConfig.activeLayoutIndex].grMapping));
-        ImGui::SameLine();
-        if (ImGui::Button("Manage Layouts")) g_showLayoutManager = true;
-        ImGui::SameLine();
-        if (ImGui::Button("Next Layout")) {
-            g_proConfig.activeLayoutIndex = (g_proConfig.activeLayoutIndex+1) % (int)g_proConfig.layouts.size();
-            SaveProConfig();
+                const auto& cal=GetActiveCalibration();
+                ImGui::Spacing();
+                ImGui::Text("Left:  center(%d,%d)  X[%d-%d]  Y[%d-%d]",
+                    cal.leftStick.centerX,cal.leftStick.centerY,
+                    cal.leftStick.minX,cal.leftStick.maxX,cal.leftStick.minY,cal.leftStick.maxY);
+                ImGui::Text("Right: center(%d,%d)  X[%d-%d]  Y[%d-%d]",
+                    cal.rightStick.centerX,cal.rightStick.centerY,
+                    cal.rightStick.minX,cal.rightStick.maxX,cal.rightStick.minY,cal.rightStick.maxY);
+                ImGui::Unindent(UiPixels(10)); ImGui::Spacing();
+            }
+
+            const bool hasProActive = controllers.hasProOrGameCube;
+            if (hasProActive && ImGui::CollapsingHeader("GL/GR Layouts")) {
+                std::lock_guard lock(g_proConfigMutex);
+                ImGui::Indent(UiPixels(10));
+                ImGui::Text("Active: %s  (GL: %s, GR: %s)",
+                    g_proConfig.layouts[g_proConfig.activeLayoutIndex].name,
+                    BtnMapStr(g_proConfig.layouts[g_proConfig.activeLayoutIndex].glMapping),
+                    BtnMapStr(g_proConfig.layouts[g_proConfig.activeLayoutIndex].grMapping));
+                ImGui::SameLine();
+                if (ImGui::Button("Manage Layouts")) g_showLayoutManager = true;
+                ImGui::SameLine();
+                if (ImGui::Button("Next Layout")) {
+                    g_proConfig.activeLayoutIndex = (g_proConfig.activeLayoutIndex+1) % (int)g_proConfig.layouts.size();
+                    SaveProConfig();
+                }
+                ImGui::Unindent(UiPixels(10)); ImGui::Spacing();
+            }
+
+            ImGui::EndTabItem();
         }
-        ImGui::Unindent(UiPixels(10)); ImGui::Spacing();
-    }
 
-    if (ImGui::CollapsingHeader("Settings")) {
-        ImGui::Indent(UiPixels(10));
-        DrawUiScale();
-        const char* policies[]={"Low Latency","Balanced 120Hz","Legacy 60Hz"};
-        int pol=(int)g_opts.updatePolicy.load();
-        ImGui::SetNextItemWidth(UiPixels(200));
-        if (ImGui::Combo("Update Policy##run",&pol,policies,3))
-            g_opts.updatePolicy=(UpdatePolicy)pol;
+        if (ImGui::BeginTabItem("Settings")) {
+            ImGui::Spacing();
+            ImGui::Indent(UiPixels(10));
+            DrawUiScale();
+            const char* policies[]={"Low Latency","Balanced 120Hz","Legacy 60Hz"};
+            int pol=(int)g_opts.updatePolicy.load();
+            ImGui::SetNextItemWidth(UiPixels(200));
+            if (ImGui::Combo("Update Policy##run",&pol,policies,3))
+                g_opts.updatePolicy=(UpdatePolicy)pol;
 
-        DrawSwapCheckbox("Swap A/B and X/Y buttons##run");
-        ImGui::SameLine(); HelpMarker("Swaps Nintendo A<->B and X<->Y for every connected controller. Takes effect immediately.");
+            DrawSwapCheckbox("Swap A/B and X/Y buttons##run");
+            ImGui::SameLine(); HelpMarker("Swaps Nintendo A<->B and X<->Y for every connected controller. Takes effect immediately.");
 
-        DrawGyroAxisMapUI();
+            DrawGyroAxisMapUI();
 
-        ImGui::Unindent(UiPixels(10)); ImGui::Spacing();
-    }
-
-    if (ImGui::CollapsingHeader("Log", ImGuiTreeNodeFlags_DefaultOpen))
-    {
-        auto logBuffer = GetAppLogText();
-
-        if (ImGui::Button("Copy Log"))
-        {
-            ImGui::SetClipboardText(logBuffer.c_str());
+            ImGui::Unindent(UiPixels(10)); ImGui::Spacing();
+            ImGui::EndTabItem();
         }
-    
-        ImGui::InputTextMultiline(
-            "##log",
-            logBuffer.data(),
-            logBuffer.size() + 1,
-            ImVec2(-FLT_MIN, UiPixels(150)),
-            ImGuiInputTextFlags_ReadOnly
-        );
+
+        if (ImGui::BeginTabItem("Log")) {
+            ImGui::Spacing();
+            auto logBuffer = GetAppLogText();
+
+            if (ImGui::Button("Copy Log"))
+            {
+                ImGui::SetClipboardText(logBuffer.c_str());
+            }
+
+            ImGui::InputTextMultiline(
+                "##log",
+                logBuffer.data(),
+                logBuffer.size() + 1,
+                ImVec2(-FLT_MIN, UiPixels(150)),
+                ImGuiInputTextFlags_ReadOnly
+            );
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
     }
 
     if (ConsumeLayoutManagerRequest()) g_showLayoutManager = true;
