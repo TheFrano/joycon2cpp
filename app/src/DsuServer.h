@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <mutex>
 #include <thread>
-#include <ViGEm/Client.h>
+#include "ControllerReports.h"
 
 class DsuServer {
 public:

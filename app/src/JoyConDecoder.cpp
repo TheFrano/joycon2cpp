@@ -2,8 +2,7 @@
 #include <cmath>
 #include <algorithm>
 #include <atomic>
-#include <ViGEm/Client.h>
-#include <ViGEm/Common.h>
+#include <mutex>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -16,6 +15,7 @@ int16_t to_signed_16(uint8_t lsb, uint8_t msb) {
 
 static std::vector<CalibrationProfile> g_calibrationProfiles;
 static int g_activeCalibrationIndex = 0;
+static std::mutex g_calibrationMutex;
 
 static std::atomic<uint32_t> g_motionAxisMapPacked{ PackMotionAxisMap(MotionAxisMapRaw()) };
 
@@ -195,11 +195,13 @@ const std::vector<CalibrationProfile>& GetCalibrationProfiles()
 
 void AddCalibrationProfile(const CalibrationProfile& profile)
 {
+    std::lock_guard lock(g_calibrationMutex);
     g_calibrationProfiles.push_back(profile);
 }
 
 void DeleteCalibrationProfile(int index)
 {
+    std::lock_guard lock(g_calibrationMutex);
     if (index < 0 || index >= static_cast<int>(g_calibrationProfiles.size())) return;
     if (g_calibrationProfiles.size() <= 1) return;
     g_calibrationProfiles.erase(g_calibrationProfiles.begin() + index);
@@ -209,17 +211,20 @@ void DeleteCalibrationProfile(int index)
 
 int GetActiveCalibrationIndex()
 {
+    std::lock_guard lock(g_calibrationMutex);
     return g_activeCalibrationIndex;
 }
 
 void SetActiveCalibrationIndex(int index)
 {
+    std::lock_guard lock(g_calibrationMutex);
     if (index >= 0 && index < static_cast<int>(g_calibrationProfiles.size()))
         g_activeCalibrationIndex = index;
 }
 
-const CalibrationProfile& GetActiveCalibration()
+CalibrationProfile GetActiveCalibration()
 {
+    std::lock_guard lock(g_calibrationMutex);
     if (g_calibrationProfiles.empty()) {
         static CalibrationProfile def = MakeDefaultProfile();
         return def;
@@ -353,9 +358,8 @@ StickData DecodeJoystick(const std::vector<uint8_t>& buffer, JoyConSide side, Jo
     int x_raw, y_raw;
     ExtractRawStick(buffer, isLeft, x_raw, y_raw);
 
-    const StickCalibration& cal = isLeft
-        ? GetActiveCalibration().leftStick
-        : GetActiveCalibration().rightStick;
+    const auto profile = GetActiveCalibration();
+    const auto& cal = isLeft ? profile.leftStick : profile.rightStick;
 
     float x = ApplyCalibratedAxis(x_raw, cal.centerX, cal.minX, cal.maxX);
     float y = ApplyCalibratedAxis(y_raw, cal.centerY, cal.minY, cal.maxY);
@@ -402,12 +406,24 @@ std::pair<uint16_t, uint16_t> DecodeMouseCoords(const std::vector<uint8_t>& buff
     return { x, y };
 }
 
-void EncodeDS4Touch(DS4_TOUCH& touch, uint8_t trackingId, uint16_t x, uint16_t y)
+static void EncodeDS4Touch(BYTE& tracking, BYTE (&coordinates)[3], uint8_t id,
+                           const std::vector<uint8_t>& buffer)
 {
-    touch.bIsUpTrackingNum1 = trackingId & 0x7F;
-    touch.bTouchData1[0] = x & 0xFF;
-    touch.bTouchData1[1] = ((x >> 8) & 0x0F) | ((y & 0x0F) << 4);
-    touch.bTouchData1[2] = (y >> 4) & 0xFF;
+    // Common BLE reports carry optical coveredness at 0x14. Zero can mean
+    // the optical block is unavailable, and values near 0xff indicate lift-off.
+    constexpr size_t coverednessOffset = 0x14;
+    constexpr uint8_t surfaceThreshold = 0xf0;
+    const bool onSurface = buffer.size() >= 0x3c && buffer[coverednessOffset] != 0 &&
+                           buffer[coverednessOffset] <= surfaceThreshold;
+    tracking = id;
+    if (!onSurface) {
+        tracking |= 0x80; // DS4 marks a lifted or unused contact with its high bit.
+        return;
+    }
+    const auto [x, y] = DecodeMouseCoords(buffer);
+    coordinates[0] = x & 0xFF;
+    coordinates[1] = ((x >> 8) & 0x0F) | ((y & 0x0F) << 4);
+    coordinates[2] = (y >> 4) & 0xFF;
 }
 
 static void decode_triggers_shoulders(uint32_t state, bool isLeft, bool upright,
@@ -441,7 +457,7 @@ MotionData DecodeMotion(const std::vector<uint8_t>& buffer)
     return DecodeMotionRaw(buffer);
 }
 
-static std::pair<int16_t, int16_t> decode_calibrated_stick(const uint8_t* data, const StickCalibration& cal)
+static std::pair<int16_t, int16_t> decode_calibrated_stick(const uint8_t* data, const StickCalibration& cal, float deadzone = 0.08f)
 {
     if (!data) return { 0, 0 };
 
@@ -451,7 +467,6 @@ static std::pair<int16_t, int16_t> decode_calibrated_stick(const uint8_t* data, 
     float x = ApplyCalibratedAxis(x_raw, cal.centerX, cal.minX, cal.maxX);
     float y = ApplyCalibratedAxis(y_raw, cal.centerY, cal.minY, cal.maxY);
 
-    constexpr float deadzone = 0.08f;
     if (std::abs(x) < deadzone && std::abs(y) < deadzone) return { 0, 0 };
 
     x = std::clamp(x * 1.7f, -1.0f, 1.0f);
@@ -532,10 +547,11 @@ DS4_REPORT_EX GenerateDS4Report(const std::vector<uint8_t>& buffer, JoyConSide s
         if (state & BUTTON_HOME_MASK_RIGHT)  report.Report.bSpecial |= DS4_SPECIAL_BUTTON_TOUCHPAD;
     }
 
-    auto [touchX, touchY] = DecodeMouseCoords(buffer);
+    auto& touch = report.Report.sCurrentTouch;
     report.Report.bTouchPacketsN = 1;
-    report.Report.sCurrentTouch.bPacketCounter++;
-    EncodeDS4Touch(report.Report.sCurrentTouch, 1, touchX, touchY);
+    touch.bPacketCounter = buffer[0];
+    EncodeDS4Touch(touch.bIsUpTrackingNum1, touch.bTouchData1, 1, buffer);
+    touch.bIsUpTrackingNum2 = 0x80;
 
     BYTE leftTrigger = 0, rightTrigger = 0;
     bool leftShoulder = false, rightShoulder = false;
@@ -559,15 +575,12 @@ DS4_REPORT_EX GenerateDualJoyConDS4Report(const std::vector<uint8_t>& leftBuffer
     DS4_REPORT_EX report{};
     DS4_REPORT_INIT(reinterpret_cast<PDS4_REPORT>(&report.Report));
 
-    if (leftBuffer.size() < 0x3C && rightBuffer.size() < 0x3C) return report;
+    const bool hasLeft = leftBuffer.size() >= 0x3C;
+    const bool hasRight = rightBuffer.size() >= 0x3C;
+    if (!hasLeft && !hasRight) return report;
 
-    DS4_REPORT_EX leftReport{};
-    if (leftBuffer.size() >= 0x3C)
-        leftReport = GenerateDS4Report(leftBuffer, JoyConSide::Left, JoyConOrientation::Upright, leftDpadMode);
-
-    DS4_REPORT_EX rightReport{};
-    if (rightBuffer.size() >= 0x3C)
-        rightReport = GenerateDS4Report(rightBuffer, JoyConSide::Right, JoyConOrientation::Upright);
+    const auto leftReport = GenerateDS4Report(leftBuffer, JoyConSide::Left, JoyConOrientation::Upright, leftDpadMode);
+    const auto rightReport = GenerateDS4Report(rightBuffer, JoyConSide::Right, JoyConOrientation::Upright);
 
     USHORT leftDpad           = leftReport.Report.wButtons & 0xF;
     USHORT leftButtonsNoDpad  = leftReport.Report.wButtons & ~0xF;
@@ -576,19 +589,14 @@ DS4_REPORT_EX GenerateDualJoyConDS4Report(const std::vector<uint8_t>& leftBuffer
     report.Report.wButtons = (leftButtonsNoDpad | rightButtonsNoDpad) | leftDpad;
     report.Report.bSpecial = leftReport.Report.bSpecial | rightReport.Report.bSpecial;
 
-    auto [x1, y1] = DecodeMouseCoords(leftBuffer);
-    auto [x2, y2] = DecodeMouseCoords(rightBuffer);
-
+    auto& touch = report.Report.sCurrentTouch;
     report.Report.bTouchPacketsN = 1;
-    report.Report.sCurrentTouch.bPacketCounter++;
-    EncodeDS4Touch(report.Report.sCurrentTouch, 1, x1, y1);
-    report.Report.sCurrentTouch.bIsUpTrackingNum2 = 2;
-    report.Report.sCurrentTouch.bTouchData2[0] = x2 & 0xFF;
-    report.Report.sCurrentTouch.bTouchData2[1] = ((x2 >> 8) & 0x0F) | ((y2 & 0x0F) << 4);
-    report.Report.sCurrentTouch.bTouchData2[2] = (y2 >> 4) & 0xFF;
+    touch.bPacketCounter = static_cast<BYTE>((hasLeft ? leftBuffer[0] : 0) + (hasRight ? rightBuffer[0] : 0));
+    EncodeDS4Touch(touch.bIsUpTrackingNum1, touch.bTouchData1, 1, leftBuffer);
+    EncodeDS4Touch(touch.bIsUpTrackingNum2, touch.bTouchData2, 2, rightBuffer);
 
-    uint32_t leftState  = (leftBuffer[4]  << 16) | (leftBuffer[5]  << 8) | leftBuffer[6];
-    uint32_t rightState = (rightBuffer[3] << 16) | (rightBuffer[4] << 8) | rightBuffer[5];
+    uint32_t leftState = hasLeft ? (leftBuffer[4] << 16) | (leftBuffer[5] << 8) | leftBuffer[6] : 0;
+    uint32_t rightState = hasRight ? ExtractButtonState(rightBuffer) : 0;
 
     BYTE lt = 0, rt = 0;
     bool ls = false, rs = false;
@@ -681,7 +689,7 @@ DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer)
     if (state & BUTTON_R_SHOULDER) report.Report.wButtons |= DS4_BUTTON_SHOULDER_RIGHT;
     if (state & BUTTON_L_THUMB)    report.Report.wButtons |= DS4_BUTTON_THUMB_LEFT;
     if (state & BUTTON_R_THUMB)    report.Report.wButtons |= DS4_BUTTON_THUMB_RIGHT;
-    if (state & BUTTON_BACK)       report.Report.bSpecial |= DS4_SPECIAL_BUTTON_TOUCHPAD;
+    if (state & BUTTON_BACK)       report.Report.wButtons |= DS4_BUTTON_SHARE;
     if (state & BUTTON_START)      report.Report.wButtons |= DS4_BUTTON_OPTIONS;
     if (state & BUTTON_GUIDE)      report.Report.bSpecial |= DS4_SPECIAL_BUTTON_PS;
 
@@ -702,31 +710,33 @@ DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer)
 
     DS4_SET_DPAD(reinterpret_cast<PDS4_REPORT>(&report.Report), static_cast<DS4_DPAD_DIRECTIONS>(dpad));
 
+    if (state & TRIGGER_LT_MASK)   report.Report.wButtons |= DS4_BUTTON_TRIGGER_LEFT;
+    if (state & TRIGGER_RT_MASK)   report.Report.wButtons |= DS4_BUTTON_TRIGGER_RIGHT;
     report.Report.bTriggerL = (state & TRIGGER_LT_MASK) ? 255 : 0;
     report.Report.bTriggerR = (state & TRIGGER_RT_MASK) ? 255 : 0;
 
     const auto& cal = GetActiveCalibration();
-    auto [lx, ly] = decode_calibrated_stick(&buffer[10], cal.leftStick);
+    auto [lx, ly] = decode_calibrated_stick(&buffer[10], cal.leftStick, 0.12f);
     ly = -ly;
-    auto [rx, ry] = decode_calibrated_stick(&buffer[13], cal.rightStick);
+    auto [rx, ry] = decode_calibrated_stick(&buffer[13], cal.rightStick, 0.12f);
     ry = -ry;
 
-    report.Report.bThumbLX = static_cast<uint8_t>((lx / 32767.0f) * 127 + 128);
-    report.Report.bThumbLY = static_cast<uint8_t>((ly / 32767.0f) * 127 + 128);
-    report.Report.bThumbRX = static_cast<uint8_t>((rx / 32767.0f) * 127 + 128);
-    report.Report.bThumbRY = static_cast<uint8_t>((ry / 32767.0f) * 127 + 128);
+    report.Report.bThumbLX = static_cast<uint8_t>(128 + std::lround(lx * (127.0f / 32767)));
+    report.Report.bThumbLY = static_cast<uint8_t>(128 + std::lround(ly * (127.0f / 32767)));
+    report.Report.bThumbRX = static_cast<uint8_t>(128 + std::lround(rx * (127.0f / 32767)));
+    report.Report.bThumbRY = static_cast<uint8_t>(128 + std::lround(ry * (127.0f / 32767)));
 
     ApplyMotionToReport(report, DecodeMotionRaw(buffer));
 
     return report;
 }
 
-DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer)
+DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer, bool triggersAsShoulders)
 {
     DS4_REPORT_EX report{};
     DS4_REPORT_INIT(reinterpret_cast<PDS4_REPORT>(&report.Report));
 
-    if (buffer.size() < 0x3C) return report;
+    if (buffer.size() < 0x3E) return report;
 
     uint64_t state = 0;
     for (int i = 3; i <= 8; ++i) state = (state << 8) | buffer[i];
@@ -737,8 +747,10 @@ DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer)
     if (state & BUTTON_Y_MASK)     report.Report.wButtons |= DS4_BUTTON_SQUARE;
     if (state & BUTTON_L_SHOULDER) report.Report.wButtons |= DS4_BUTTON_SHOULDER_LEFT;
     if (state & BUTTON_R_SHOULDER) report.Report.wButtons |= DS4_BUTTON_SHOULDER_RIGHT;
-    if (state & TRIGGER_LT_MASK)   report.Report.wButtons |= DS4_BUTTON_TRIGGER_LEFT;
-    if (state & TRIGGER_RT_MASK)   report.Report.wButtons |= DS4_BUTTON_TRIGGER_RIGHT;
+    if (state & TRIGGER_LT_MASK)
+        report.Report.wButtons |= triggersAsShoulders ? DS4_BUTTON_SHOULDER_LEFT : DS4_BUTTON_TRIGGER_LEFT;
+    if (state & TRIGGER_RT_MASK)
+        report.Report.wButtons |= triggersAsShoulders ? DS4_BUTTON_SHOULDER_RIGHT : DS4_BUTTON_TRIGGER_RIGHT;
     if (state & BUTTON_L_THUMB)    report.Report.wButtons |= DS4_BUTTON_THUMB_LEFT;
     if (state & BUTTON_R_THUMB)    report.Report.wButtons |= DS4_BUTTON_THUMB_RIGHT;
     if (state & BUTTON_BACK)       report.Report.wButtons |= DS4_BUTTON_SHARE;
@@ -779,6 +791,48 @@ DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer)
     ApplyMotionToReport(report, DecodeMotionRaw(buffer));
 
     return report;
+}
+
+XUSB_REPORT ConvertToXbox360Report(const DS4_REPORT_EX& source, bool homePressed)
+{
+    const auto& ds4 = source.Report;
+    XUSB_REPORT xbox{};
+    constexpr USHORT dpad[] = {
+        XUSB_GAMEPAD_DPAD_UP,
+        XUSB_GAMEPAD_DPAD_UP | XUSB_GAMEPAD_DPAD_RIGHT,
+        XUSB_GAMEPAD_DPAD_RIGHT,
+        XUSB_GAMEPAD_DPAD_DOWN | XUSB_GAMEPAD_DPAD_RIGHT,
+        XUSB_GAMEPAD_DPAD_DOWN,
+        XUSB_GAMEPAD_DPAD_DOWN | XUSB_GAMEPAD_DPAD_LEFT,
+        XUSB_GAMEPAD_DPAD_LEFT,
+        XUSB_GAMEPAD_DPAD_UP | XUSB_GAMEPAD_DPAD_LEFT
+    };
+    const auto direction = ds4.wButtons & 0x0f;
+    if (direction < DS4_BUTTON_DPAD_NONE) xbox.wButtons = dpad[direction];
+
+    if (ds4.wButtons & DS4_BUTTON_CROSS)          xbox.wButtons |= XUSB_GAMEPAD_A;
+    if (ds4.wButtons & DS4_BUTTON_CIRCLE)         xbox.wButtons |= XUSB_GAMEPAD_B;
+    if (ds4.wButtons & DS4_BUTTON_SQUARE)         xbox.wButtons |= XUSB_GAMEPAD_X;
+    if (ds4.wButtons & DS4_BUTTON_TRIANGLE)       xbox.wButtons |= XUSB_GAMEPAD_Y;
+    if (ds4.wButtons & DS4_BUTTON_SHARE)          xbox.wButtons |= XUSB_GAMEPAD_BACK;
+    if (ds4.wButtons & DS4_BUTTON_OPTIONS)        xbox.wButtons |= XUSB_GAMEPAD_START;
+    if (ds4.wButtons & DS4_BUTTON_THUMB_LEFT)     xbox.wButtons |= XUSB_GAMEPAD_LEFT_THUMB;
+    if (ds4.wButtons & DS4_BUTTON_THUMB_RIGHT)    xbox.wButtons |= XUSB_GAMEPAD_RIGHT_THUMB;
+    if (ds4.wButtons & DS4_BUTTON_SHOULDER_LEFT)   xbox.wButtons |= XUSB_GAMEPAD_LEFT_SHOULDER;
+    if (ds4.wButtons & DS4_BUTTON_SHOULDER_RIGHT)  xbox.wButtons |= XUSB_GAMEPAD_RIGHT_SHOULDER;
+    if (homePressed || (ds4.bSpecial & DS4_SPECIAL_BUTTON_PS)) xbox.wButtons |= XUSB_GAMEPAD_GUIDE;
+
+    auto axis = [](int centered) -> SHORT {
+        const int clamped = std::clamp(centered, -127, 127);
+        return static_cast<SHORT>(clamped * (clamped < 0 ? 32768 : 32767) / 127);
+    };
+    xbox.sThumbLX = axis(ds4.bThumbLX - 128);
+    xbox.sThumbLY = axis(128 - ds4.bThumbLY);
+    xbox.sThumbRX = axis(ds4.bThumbRX - 128);
+    xbox.sThumbRY = axis(128 - ds4.bThumbRY);
+    xbox.bLeftTrigger = ds4.bTriggerL;
+    xbox.bRightTrigger = ds4.bTriggerR;
+    return xbox;
 }
 
 void ApplySwapABXY(DS4_REPORT_EX& report)

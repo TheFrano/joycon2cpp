@@ -62,13 +62,13 @@ Make sure the following are installed via Visual Studio Installer:
 
 3. Generate Visual Studio project files with CMake:
     ```sh
-    cmake .. -G "Visual Studio 17 2022" -A x64
+    cmake -S ../app -B . -G "Visual Studio 17 2022" -A x64
 4. Build the project in Release mode:
     ```sh
     cmake --build . --config Release
 5. The compiled executable will be located in:
     ```sh
-    build\Release\testapp.exe
+    build\Release\joycon2cpp.exe
 
 --- 
 
@@ -202,9 +202,9 @@ Reported as millivolts. `3000` = 3.0V. If `0x0000`, likely unavailable at that t
 The test app can write an internal latency CSV while you compare update policies:
 
 ```powershell
-.\testapp.exe --latency-test --update-policy low --latency-csv low.csv
-.\testapp.exe --latency-test --update-policy balanced --latency-csv balanced.csv
-.\testapp.exe --latency-test --update-policy legacy --latency-csv legacy.csv
+.\joycon2cpp.exe --latency-test --update-policy low --latency-csv low.csv
+.\joycon2cpp.exe --latency-test --update-policy balanced --latency-csv balanced.csv
+.\joycon2cpp.exe --latency-test --update-policy legacy --latency-csv legacy.csv
 ```
 
 Policies:

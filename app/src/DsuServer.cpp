@@ -1,8 +1,19 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+using SocketLength = int;
+#else
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+using SocketLength = socklen_t;
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+constexpr int SOCKET_ERROR = -1;
+#endif
 
 #include "DsuServer.h"
 
@@ -13,7 +24,6 @@
 #include <iostream>
 #include <random>
 #include <vector>
-#include <ViGEm/Common.h>
 
 namespace {
 constexpr uint16_t kProtocolVersion = 1001;
@@ -233,25 +243,46 @@ bool DsuServer::Start(uint16_t port)
         return true;
     }
 
+#ifdef _WIN32
     WSADATA wsaData{};
     if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) {
         return false;
     }
 
+#endif
+
     SOCKET sock = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock == INVALID_SOCKET) {
+#ifdef _WIN32
         WSACleanup();
+#endif
         return false;
     }
 
+#ifndef _WIN32
+    // Closing a UDP descriptor in another thread may not wake recvfrom on Linux.
+    const timeval timeout{0, 200000};
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0) {
+        close(sock);
+        return false;
+    }
+#endif
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
+#ifdef _WIN32
     address.sin_addr.s_addr = htonl(INADDR_ANY);
+#else
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+#endif
 
     if (bind(sock, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
+#ifdef _WIN32
         closesocket(sock);
         WSACleanup();
+#else
+        close(sock);
+#endif
         return false;
     }
 
@@ -261,7 +292,7 @@ bool DsuServer::Start(uint16_t port)
         std::array<uint8_t, 1024> buffer{};
         while (running_.load()) {
             sockaddr_in client{};
-            int clientLen = sizeof(client);
+            SocketLength clientLen = sizeof(client);
             const int received = recvfrom(static_cast<SOCKET>(socket_), reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0, reinterpret_cast<sockaddr*>(&client), &clientLen);
             if (received < 20) {
                 continue;
@@ -340,16 +371,25 @@ void DsuServer::Stop()
         return;
     }
 
+#ifdef _WIN32
     if (socket_ != ~uintptr_t{ 0 }) {
         closesocket(static_cast<SOCKET>(socket_));
         socket_ = ~uintptr_t{ 0 };
     }
+#endif
 
     if (serverThread_.joinable()) {
         serverThread_.join();
     }
 
+#ifdef _WIN32
     WSACleanup();
+#else
+    if (socket_ != ~uintptr_t{ 0 }) {
+        close(static_cast<SOCKET>(socket_));
+        socket_ = ~uintptr_t{ 0 };
+    }
+#endif
 }
 
 bool DsuServer::IsRunning() const

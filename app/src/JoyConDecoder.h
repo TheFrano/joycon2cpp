@@ -3,8 +3,7 @@
 #include <utility>
 #include <cstdint>
 #include <string>
-#include <Windows.h>
-#include <ViGEm/Client.h>
+#include "ControllerReports.h"
 #include "MotionRemap.h"
 
 enum class JoyConSide { Left, Right };
@@ -49,12 +48,13 @@ void AddCalibrationProfile(const CalibrationProfile& profile);
 void DeleteCalibrationProfile(int index);
 int GetActiveCalibrationIndex();
 void SetActiveCalibrationIndex(int index);
-const CalibrationProfile& GetActiveCalibration();
+CalibrationProfile GetActiveCalibration();
 
 DS4_REPORT_EX GenerateDS4Report(const std::vector<uint8_t>& buffer, JoyConSide side, JoyConOrientation orientation, DpadMode dpadMode = DpadMode::On, RemapSideways remapSideways = RemapSideways::No);
 DS4_REPORT_EX GenerateDualJoyConDS4Report(const std::vector<uint8_t>& leftBuffer, const std::vector<uint8_t>& rightBuffer, GyroSource gyroSource, DpadMode leftDpadMode = DpadMode::On);
 DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer);
-DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer);
+DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer, bool triggersAsShoulders = false);
+XUSB_REPORT ConvertToXbox360Report(const DS4_REPORT_EX& source, bool homePressed = false);
 void ApplySwapABXY(DS4_REPORT_EX& report);
 uint32_t ExtractButtonState(const std::vector<uint8_t>& buffer);
 std::pair<int16_t, int16_t> GetRawOpticalMouse(const std::vector<uint8_t>& buffer);
