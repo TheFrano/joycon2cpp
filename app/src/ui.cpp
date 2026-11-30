@@ -26,6 +26,15 @@ static ImVec2 UiSize(float width, float height) {
     return {std::min(UiPixels(width), available.x), std::min(UiPixels(height), available.y)};
 }
 
+static const char* const (&LayoutButtonNames())[17] {
+    static constexpr const char* xboxNames[] = {
+        "None", "Left Stick", "Right Stick", "LB", "RB", "LT", "RT",
+        "A", "B", "X", "Y", "Back", "Start",
+        "DPad Up", "DPad Down", "DPad Left", "DPad Right"
+    };
+    return g_opts.outputType == Xbox360Wired ? xboxNames : BtnMapNames;
+}
+
 static void DrawUiScale() {
     constexpr const char* labels[] = {"Auto", "100%", "125%", "150%", "175%", "200%"};
     static_assert(IM_ARRAYSIZE(labels) == IM_ARRAYSIZE(UiScalePercents));
@@ -276,9 +285,9 @@ static void DrawSetupTools() {
             if (open) {
                 ImGui::InputText("Name##n", lay.name, 64);
                 int gl = (int)lay.glMapping, gr = (int)lay.grMapping;
-                ImGui::SetNextItemWidth(UiPixels(160)); ImGui::Combo("GL##gl", &gl, BtnMapNames, 17); lay.glMapping=(ButtonMapping)gl;
+                ImGui::SetNextItemWidth(UiPixels(160)); ImGui::Combo("GL##gl", &gl, LayoutButtonNames(), IM_ARRAYSIZE(LayoutButtonNames())); lay.glMapping=(ButtonMapping)gl;
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(UiPixels(160)); ImGui::Combo("GR##gr", &gr, BtnMapNames, 17); lay.grMapping=(ButtonMapping)gr;
+                ImGui::SetNextItemWidth(UiPixels(160)); ImGui::Combo("GR##gr", &gr, LayoutButtonNames(), IM_ARRAYSIZE(LayoutButtonNames())); lay.grMapping=(ButtonMapping)gr;
                 ImGui::Spacing();
                 if (!isActive && ImGui::Button("Set Active")) { g_proConfig.activeLayoutIndex=i; SaveProConfig(); }
                 ImGui::SameLine();
@@ -493,9 +502,9 @@ static void DrawLayoutManager() {
             ImGui::SameLine();
             if (isActive) ImGui::TextColored({0.3f,1.f,0.3f,1.f},"[ACTIVE]");
             int gl=(int)lay.glMapping, gr=(int)lay.grMapping;
-            ImGui::SetNextItemWidth(UiPixels(140)); ImGui::Combo("GL##g", &gl, BtnMapNames, 17); lay.glMapping=(ButtonMapping)gl;
+            ImGui::SetNextItemWidth(UiPixels(140)); ImGui::Combo("GL##g", &gl, LayoutButtonNames(), IM_ARRAYSIZE(LayoutButtonNames())); lay.glMapping=(ButtonMapping)gl;
             ImGui::SameLine();
-            ImGui::SetNextItemWidth(UiPixels(140)); ImGui::Combo("GR##r", &gr, BtnMapNames, 17); lay.grMapping=(ButtonMapping)gr;
+            ImGui::SetNextItemWidth(UiPixels(140)); ImGui::Combo("GR##r", &gr, LayoutButtonNames(), IM_ARRAYSIZE(LayoutButtonNames())); lay.grMapping=(ButtonMapping)gr;
             ImGui::SameLine();
             if (!isActive && ImGui::SmallButton("Set Active")) { g_proConfig.activeLayoutIndex=i; SaveProConfig(); }
             ImGui::SameLine();
@@ -578,8 +587,8 @@ static void DrawRunningScreen() {
                 ImGui::Indent(UiPixels(10));
                 ImGui::Text("Active: %s  (GL: %s, GR: %s)",
                     g_proConfig.layouts[g_proConfig.activeLayoutIndex].name,
-                    BtnMapStr(g_proConfig.layouts[g_proConfig.activeLayoutIndex].glMapping),
-                    BtnMapStr(g_proConfig.layouts[g_proConfig.activeLayoutIndex].grMapping));
+                    LayoutButtonNames()[static_cast<int>(g_proConfig.layouts[g_proConfig.activeLayoutIndex].glMapping)],
+                    LayoutButtonNames()[static_cast<int>(g_proConfig.layouts[g_proConfig.activeLayoutIndex].grMapping)]);
                 ImGui::SameLine();
                 if (ImGui::Button("Manage Layouts")) g_showLayoutManager = true;
                 ImGui::SameLine();

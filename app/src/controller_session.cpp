@@ -440,8 +440,8 @@ static void AttachSingleJoyConHandler(SingleJoyConPlayer& player, GyroMode gyroM
 
         if (!ShouldEmit(g_opts.updatePolicy, player.latency.lastEmitTime, SteadyClock::now())) return;
         const auto ds = SteadyClock::now();
-        DS4_REPORT_EX report = GenerateDS4Report(buf, player.side, player.orientation, player.dpadMode, player.remapSideways);
-        if (g_opts.swapABXY) ApplySwapABXY(report);
+        DS4_REPORT_EX report = GenerateDS4Report(buf, player.side, player.orientation, player.dpadMode,
+                                                player.remapSideways, g_opts.swapABXY.load());
         if (gyroMode==GyroMode::DsuUdp && g_dsuServer.IsRunning()) {
             g_dsuServer.UpdateController(dsuSlot, report); 
         }
@@ -610,8 +610,8 @@ void StartControllerSession(const std::vector<PlayerConfig>& players) {
                                     if (!ShouldEmit(g_opts.updatePolicy,ss->lastEmitTime,now)){lastSeq=ss->sequence;continue;}
                                     ls=ss->left; rs=ss->right; lastSeq=ss->sequence;
                                 }
-                                auto report=GenerateDualJoyConDS4Report(ls.buffer,rs.buffer,dpptr->gyroSource,dpptr->leftDpadMode);
-                                if (g_opts.swapABXY) ApplySwapABXY(report);
+                                auto report=GenerateDualJoyConDS4Report(ls.buffer,rs.buffer,dpptr->gyroSource,
+                                                                         dpptr->leftDpadMode, g_opts.swapABXY.load());
                                 if (dpptr->gyroMode==GyroMode::DsuUdp&&g_dsuServer.IsRunning()) {
                                     g_dsuServer.UpdateController(dpptr->dsuSlot,report);
                                 }
@@ -647,13 +647,12 @@ void StartControllerSession(const std::vector<PlayerConfig>& players) {
                             FeedCalibBuffer(buf);
                             double bd=MsBetween(latPtr->lastBleTime,now); latPtr->lastBleTime=now;
                             if (!ShouldEmit(g_opts.updatePolicy,latPtr->lastEmitTime,SteadyClock::now())) return;
-                            DS4_REPORT_EX report=GenerateProControllerReport(buf);
+                            DS4_REPORT_EX report=GenerateProControllerReport(buf, g_opts.swapABXY.load());
                             {
                                 std::lock_guard lock(g_proConfigMutex);
                                 ApplyGLGR(report,buf);
                                 HandleSpecialProButtons(buf);
                             }
-                            if (g_opts.swapABXY) ApplySwapABXY(report);
                             if (gm==GyroMode::DsuUdp&&g_dsuServer.IsRunning()) {
                                 g_dsuServer.UpdateController(ds,report);
                             }
@@ -685,8 +684,7 @@ void StartControllerSession(const std::vector<PlayerConfig>& players) {
                             auto rdr=DataReader::FromBuffer(a.CharacteristicValue());
                             std::vector<uint8_t> buf(rdr.UnconsumedBufferLength()); rdr.ReadBytes(buf);
                             if (buf.size() < 0x3E) return;
-                            DS4_REPORT_EX report=GenerateNSOGCReport(buf, gcShoulders);
-                            if (g_opts.swapABXY) ApplySwapABXY(report);
+                            DS4_REPORT_EX report=GenerateNSOGCReport(buf, gcShoulders, g_opts.swapABXY.load());
                             SubmitInput(tgt, report);
                         });
 

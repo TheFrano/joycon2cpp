@@ -50,10 +50,10 @@ int GetActiveCalibrationIndex();
 void SetActiveCalibrationIndex(int index);
 CalibrationProfile GetActiveCalibration();
 
-DS4_REPORT_EX GenerateDS4Report(const std::vector<uint8_t>& buffer, JoyConSide side, JoyConOrientation orientation, DpadMode dpadMode = DpadMode::On, RemapSideways remapSideways = RemapSideways::No);
-DS4_REPORT_EX GenerateDualJoyConDS4Report(const std::vector<uint8_t>& leftBuffer, const std::vector<uint8_t>& rightBuffer, GyroSource gyroSource, DpadMode leftDpadMode = DpadMode::On);
-DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer);
-DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer, bool triggersAsShoulders = false);
+DS4_REPORT_EX GenerateDS4Report(const std::vector<uint8_t>& buffer, JoyConSide side, JoyConOrientation orientation, DpadMode dpadMode = DpadMode::On, RemapSideways remapSideways = RemapSideways::No, bool swapABXY = false);
+DS4_REPORT_EX GenerateDualJoyConDS4Report(const std::vector<uint8_t>& leftBuffer, const std::vector<uint8_t>& rightBuffer, GyroSource gyroSource, DpadMode leftDpadMode = DpadMode::On, bool swapABXY = false);
+DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer, bool swapABXY = false);
+DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer, bool triggersAsShoulders = false, bool swapABXY = false);
 XUSB_REPORT ConvertToXbox360Report(const DS4_REPORT_EX& source, bool homePressed = false);
 void ApplySwapABXY(DS4_REPORT_EX& report);
 uint32_t ExtractButtonState(const std::vector<uint8_t>& buffer);

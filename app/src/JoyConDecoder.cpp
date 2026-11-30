@@ -478,7 +478,14 @@ static std::pair<int16_t, int16_t> decode_calibrated_stick(const uint8_t* data, 
     };
 }
 
-DS4_REPORT_EX GenerateDS4Report(const std::vector<uint8_t>& buffer, JoyConSide side, JoyConOrientation orientation, DpadMode dpadMode, RemapSideways remapSideways)
+template <typename State>
+static void SwapButtonPair(State& state, State first, State second)
+{
+    if (((state & first) != 0) != ((state & second) != 0))
+        state ^= first | second;
+}
+
+DS4_REPORT_EX GenerateDS4Report(const std::vector<uint8_t>& buffer, JoyConSide side, JoyConOrientation orientation, DpadMode dpadMode, RemapSideways remapSideways, bool swapABXY)
 {
     DS4_REPORT_EX report{};
     DS4_REPORT_INIT(reinterpret_cast<PDS4_REPORT>(&report.Report));
@@ -530,6 +537,10 @@ DS4_REPORT_EX GenerateDS4Report(const std::vector<uint8_t>& buffer, JoyConSide s
         if (state & BUTTON_CAPTURE_MASK_LEFT) report.Report.bSpecial |= DS4_SPECIAL_BUTTON_TOUCHPAD;
     } else {
         DS4_SET_DPAD(reinterpret_cast<PDS4_REPORT>(&report.Report), DS4_BUTTON_DPAD_NONE);
+        if (swapABXY) {
+            SwapButtonPair(state, BUTTON_A_MASK_RIGHT, BUTTON_B_MASK_RIGHT);
+            SwapButtonPair(state, BUTTON_X_MASK_RIGHT, BUTTON_Y_MASK_RIGHT);
+        }
         if (remap) {
             if (state & BUTTON_A_MASK_RIGHT)     report.Report.wButtons |= DS4_BUTTON_CROSS;
             if (state & BUTTON_B_MASK_RIGHT)     report.Report.wButtons |= DS4_BUTTON_CIRCLE;
@@ -567,10 +578,12 @@ DS4_REPORT_EX GenerateDS4Report(const std::vector<uint8_t>& buffer, JoyConSide s
 
     ApplyMotionToReport(report, DecodeMotionRaw(buffer));
 
+    if (swapABXY && isLeft && dpadMode == DpadMode::Off)
+        ApplySwapABXY(report);
     return report;
 }
 
-DS4_REPORT_EX GenerateDualJoyConDS4Report(const std::vector<uint8_t>& leftBuffer, const std::vector<uint8_t>& rightBuffer, GyroSource gyroSource, DpadMode leftDpadMode)
+DS4_REPORT_EX GenerateDualJoyConDS4Report(const std::vector<uint8_t>& leftBuffer, const std::vector<uint8_t>& rightBuffer, GyroSource gyroSource, DpadMode leftDpadMode, bool swapABXY)
 {
     DS4_REPORT_EX report{};
     DS4_REPORT_INIT(reinterpret_cast<PDS4_REPORT>(&report.Report));
@@ -579,8 +592,9 @@ DS4_REPORT_EX GenerateDualJoyConDS4Report(const std::vector<uint8_t>& leftBuffer
     const bool hasRight = rightBuffer.size() >= 0x3C;
     if (!hasLeft && !hasRight) return report;
 
-    const auto leftReport = GenerateDS4Report(leftBuffer, JoyConSide::Left, JoyConOrientation::Upright, leftDpadMode);
-    const auto rightReport = GenerateDS4Report(rightBuffer, JoyConSide::Right, JoyConOrientation::Upright);
+    const auto leftReport = GenerateDS4Report(leftBuffer, JoyConSide::Left, JoyConOrientation::Upright, leftDpadMode, RemapSideways::No, swapABXY);
+    const auto rightReport = GenerateDS4Report(rightBuffer, JoyConSide::Right, JoyConOrientation::Upright,
+                                               DpadMode::On, RemapSideways::No, swapABXY);
 
     USHORT leftDpad           = leftReport.Report.wButtons & 0xF;
     USHORT leftButtonsNoDpad  = leftReport.Report.wButtons & ~0xF;
@@ -671,7 +685,7 @@ constexpr uint64_t BUTTON_L_THUMB     = 0x000008000000;
 constexpr uint64_t TRIGGER_LT_MASK    = 0x000000800000;
 constexpr uint64_t TRIGGER_RT_MASK    = 0x008000000000;
 
-DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer)
+DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer, bool swapABXY)
 {
     DS4_REPORT_EX report{};
     DS4_REPORT_INIT(reinterpret_cast<PDS4_REPORT>(&report.Report));
@@ -680,6 +694,10 @@ DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer)
 
     uint64_t state = 0;
     for (int i = 3; i <= 8; ++i) state = (state << 8) | buffer[i];
+    if (swapABXY) {
+        SwapButtonPair(state, BUTTON_A_MASK, BUTTON_B_MASK);
+        SwapButtonPair(state, BUTTON_X_MASK, BUTTON_Y_MASK);
+    }
 
     if (state & BUTTON_A_MASK)     report.Report.wButtons |= DS4_BUTTON_CIRCLE;
     if (state & BUTTON_B_MASK)     report.Report.wButtons |= DS4_BUTTON_CROSS;
@@ -731,7 +749,7 @@ DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer)
     return report;
 }
 
-DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer, bool triggersAsShoulders)
+DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer, bool triggersAsShoulders, bool swapABXY)
 {
     DS4_REPORT_EX report{};
     DS4_REPORT_INIT(reinterpret_cast<PDS4_REPORT>(&report.Report));
@@ -740,6 +758,10 @@ DS4_REPORT_EX GenerateNSOGCReport(const std::vector<uint8_t>& buffer, bool trigg
 
     uint64_t state = 0;
     for (int i = 3; i <= 8; ++i) state = (state << 8) | buffer[i];
+    if (swapABXY) {
+        SwapButtonPair(state, BUTTON_A_MASK, BUTTON_B_MASK);
+        SwapButtonPair(state, BUTTON_X_MASK, BUTTON_Y_MASK);
+    }
 
     if (state & BUTTON_A_MASK)     report.Report.wButtons |= DS4_BUTTON_CIRCLE;
     if (state & BUTTON_B_MASK)     report.Report.wButtons |= DS4_BUTTON_TRIANGLE;
