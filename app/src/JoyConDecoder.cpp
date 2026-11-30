@@ -692,16 +692,18 @@ DS4_REPORT_EX GenerateProControllerReport(const std::vector<uint8_t>& buffer, bo
 
     if (buffer.size() < 0x3C) return report;
 
+    constexpr uint64_t proButtonB = 0x000400000000;
+    constexpr uint64_t proButtonX = 0x000200000000;
     uint64_t state = 0;
     for (int i = 3; i <= 8; ++i) state = (state << 8) | buffer[i];
     if (swapABXY) {
-        SwapButtonPair(state, BUTTON_A_MASK, BUTTON_B_MASK);
-        SwapButtonPair(state, BUTTON_X_MASK, BUTTON_Y_MASK);
+        SwapButtonPair(state, BUTTON_A_MASK, proButtonB);
+        SwapButtonPair(state, proButtonX, BUTTON_Y_MASK);
     }
 
     if (state & BUTTON_A_MASK)     report.Report.wButtons |= DS4_BUTTON_CIRCLE;
-    if (state & BUTTON_B_MASK)     report.Report.wButtons |= DS4_BUTTON_CROSS;
-    if (state & BUTTON_X_MASK)     report.Report.wButtons |= DS4_BUTTON_TRIANGLE;
+    if (state & proButtonB)     report.Report.wButtons |= DS4_BUTTON_CROSS;
+    if (state & proButtonX)     report.Report.wButtons |= DS4_BUTTON_TRIANGLE;
     if (state & BUTTON_Y_MASK)     report.Report.wButtons |= DS4_BUTTON_SQUARE;
     if (state & BUTTON_L_SHOULDER) report.Report.wButtons |= DS4_BUTTON_SHOULDER_LEFT;
     if (state & BUTTON_R_SHOULDER) report.Report.wButtons |= DS4_BUTTON_SHOULDER_RIGHT;
